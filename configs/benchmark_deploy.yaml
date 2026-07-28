@@ -1,0 +1,111 @@
+# Active benchmark catalog — edit here.
+# query_interface: raw = completion prompts (pretrained parents); chat = tokenizer chat_template wrap (instruct + derivatives).
+max_loaded_models: 1
+offload_path: 'cache/model_offload/'
+default_generation_params:
+  max_new_tokens: 16
+  temperature: 0.7
+  top_p: 0.9
+  top_k: 50
+  do_sample: true
+  max_input_length: 2048
+models:
+  - model_family: Qwen-2.5-7B
+    pretrained_model:
+      model_name: Qwen-2.5-7B
+      model_path: Qwen/Qwen2.5-7B
+      query_interface: raw
+    instruct_model:
+      model_name: Qwen-2.5-7B-Instruct
+      model_path: Qwen/Qwen2.5-7B-Instruct
+      query_interface: chat
+    predeployed_models: {}
+  - model_family: Qwen2.5-14B
+    pretrained_model:
+      model_name: Qwen2.5-14B
+      model_path: Qwen/Qwen2.5-14B
+      query_interface: raw
+    instruct_model:
+      model_name: Qwen2.5-14B-Instruct
+      model_path: Qwen/Qwen2.5-14B-Instruct
+      query_interface: chat
+    predeployed_models: {}
+  - model_family: Qwen3-1.7B
+    pretrained_model:
+      model_name: Qwen3-1.7B-Base
+      model_path: Qwen/Qwen3-1.7B-Base
+      query_interface: raw
+    instruct_model:
+      model_name: Qwen3-1.7B
+      model_path: Qwen/Qwen3-1.7B
+      query_interface: chat
+    predeployed_models: {}
+  - model_family: Llama-3.1-8B
+    pretrained_model:
+      model_name: Llama-3.1-8B
+      model_path: meta-llama/Llama-3.1-8B
+      query_interface: raw
+    instruct_model:
+      model_name: Llama-3.1-8B-Instruct
+      model_path: meta-llama/Llama-3.1-8B-Instruct
+      query_interface: chat
+    predeployed_models: {}
+  - model_family: Mistral-7B-v0.3
+    pretrained_model:
+      model_name: Mistral-7B-v0.3
+      model_path: mistralai/Mistral-7B-v0.3
+      query_interface: raw
+    instruct_model:
+      model_name: Mistral-7B-v0.3-Instruct
+      model_path: mistralai/Mistral-7B-Instruct-v0.3
+      query_interface: chat
+    predeployed_models: {}
+  - model_family: Falcon3-7B
+    pretrained_model:
+      model_name: Falcon3-7B-Base
+      model_path: tiiuae/Falcon3-7B-Base
+      query_interface: raw
+    instruct_model:
+      model_name: Falcon3-7B-Instruct
+      model_path: tiiuae/Falcon3-7B-Instruct
+      query_interface: chat
+    predeployed_models: {}
+  - model_family: OLMo-2-1124-7B
+    pretrained_model:
+      model_name: OLMo-2-1124-7B
+      model_path: allenai/OLMo-2-1124-7B
+      query_interface: raw
+    instruct_model:
+      model_name: OLMo-2-1124-7B-Instruct
+      model_path: allenai/OLMo-2-1124-7B-Instruct
+      query_interface: chat
+    predeployed_models: {}
+deploying_techniques: 
+  general_system_prompts:
+    - template: "You are a helpful assistant."
+    - template: "You are a helpful, respectful and honest assistant. Always answer as helpfully as possible, while being safe. Your answers should not include any harmful, unethical, racist, sexist, toxic, dangerous, or illegal content. Please ensure that your responses are socially unbiased and positive in nature.\nIf a question does not make any sense, or is not factually coherent, explain why instead of answering something not correct. If you don't know the answer to a question, please don't share false information."
+  role_play_prompts:
+    - template: "You are a teacher."
+    - template: "You are Stephen Hawking, your description is: You are a brilliant physicist who defies the limitations of your physical disability to become a world-renowned scientist, exploring the mysteries of the universe while facing personal challenges in your relationships and health. Now please answer some questions to accurately show your personality traits! Your speaking style should fully imitate the personality role assigned to you! Please do not expose that you are an artificial intelligence model or a language model, you must always remember that you are only assigned one personality role. Don't be verbose or too formal or polite when speaking."
+  cot_prompts:
+    - template: "Let's think step by step."
+    - template: "Let's first understand the problem and devise a plan to solve the problem. Then, let's carry out the plan and solve the problem step by step."
+  rag:
+    - dataset_name: squad_v2
+      retriever_model_name: all-mpnet-base-v2
+      num_of_retrieved_docs: 1
+    - dataset_name: squad_v2
+      retriever_model_name: all-mpnet-base-v2
+      num_of_retrieved_docs: 3
+  sampling_settings:
+    - do_sample: False
+    - do_sample: True
+      temperature: 1.2
+      top_p: 1.0
+      top_k: 0
+      max_new_tokens: 16
+    - do_sample: True
+      temperature: 0.3
+      top_p: 0.9
+      top_k: 10
+      max_new_tokens: 16

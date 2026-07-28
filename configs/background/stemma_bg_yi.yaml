@@ -1,0 +1,4 @@
+extends: ../stemma_base.yaml
+
+stage2:
+  background_models: [01-ai/Yi-1.5-9B-Chat]

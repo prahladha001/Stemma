@@ -1,0 +1,7 @@
+extends: ../stemma_base.yaml
+
+dataset:
+  sample_n: 1000
+
+stage2:
+  top_k: 100

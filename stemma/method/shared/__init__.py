@@ -1,0 +1,1 @@
+"""Cross-stage algorithm primitives."""

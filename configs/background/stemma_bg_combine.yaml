@@ -1,0 +1,4 @@
+extends: ../stemma_base.yaml
+
+stage2:
+  background_models: [microsoft/Phi-3.5-mini-instruct, google/gemma-2-9b-it, 01-ai/Yi-1.5-9B-Chat]

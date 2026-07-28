@@ -1,0 +1,32 @@
+extends: ../stemma_base.yaml
+
+dataset:
+  name: cosmos_qa
+  repo: allenai/cosmos_qa
+  split: validation
+
+stage1:
+  dataset:
+    name: cosmos_qa
+    split: train
+  prompt_variants:
+    - variant_id: context_qa_newline
+      template: "Context:\n{context}\n\nQuestion: {question}\n{options_block}\nAnswer:\n"
+    - variant_id: context_qa
+      template: "Context:\n{context}\n\nQuestion: {question}\n{options_block}\nAnswer:"
+    - variant_id: high_constraint
+      template: "Read the following multiple-choice question carefully. Choose the best answer from the listed options.\n\nContext:\n{context}\n\nQuestion: {question}\n{options_block}\nAnswer with only one option label from {choice_labels}.\nAnswer:\n"
+    - variant_id: strict_label_only
+      template: "Read the following multiple-choice question carefully.\n\nContext:\n{context}\n\nQuestion: {question}\n{options_block}\n\nChoose the best answer. Output exactly one option label from {choice_labels}. Do not output any explanation.\nAnswer:"
+    - variant_id: single_character_response
+      template: "Context:\n{context}\n\nQuestion: {question}\n{options_block}\n\nYour response must be exactly one character from {choice_labels}.\nResponse:"
+  white:
+    generation:
+      max_input_length: 1536
+  black:
+    generation:
+      max_input_length: 1536
+
+stage2:
+  generation:
+    max_input_length: 1536

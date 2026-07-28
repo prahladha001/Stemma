@@ -1,0 +1,35 @@
+[project]
+name = "stemma"
+version = "0.1.0"
+description = "Stemma: lineage fingerprinting for LLMs"
+requires-python = ">=3.10"
+dependencies = [
+  "numpy",
+  "torch",
+  "torchvision",
+  "pyyaml",
+  "transformers~=4.54.1",
+  "accelerate~=1.12.0",
+  "peft==0.18.1",
+  "gptqmodel==2.2.0",
+  "optimum~=2.1.0",
+  "datasets~=4.5.0",
+  "sentencepiece",
+  "protobuf",
+  "sentence-transformers~=5.2.0",
+  "faiss-cpu",
+  # analysis/metrics_eval
+  "pandas",
+  "scikit-learn",
+]
+
+[project.scripts]
+stemma = "stemma.cli:main"
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["stemma*", "analysis*"]

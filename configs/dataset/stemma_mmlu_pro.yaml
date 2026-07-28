@@ -1,0 +1,11 @@
+extends: ../stemma_base.yaml
+
+dataset:
+  name: mmlu_pro
+  repo: TIGER-Lab/MMLU-Pro
+  split: test
+
+stage1:
+  dataset:
+    name: mmlu_pro
+    split: validation

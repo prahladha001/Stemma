@@ -1,0 +1,5 @@
+extends: ../stemma_base.yaml
+
+stage2:
+  # Sample top_k from hard-filter survivors (no soft-score ranking).
+  baseline: random_filtered

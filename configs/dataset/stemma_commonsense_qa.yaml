@@ -1,0 +1,11 @@
+extends: ../stemma_base.yaml
+
+dataset:
+  name: commonsense_qa
+  repo: tau/commonsense_qa
+  split: validation
+
+stage1:
+  dataset:
+    name: commonsense_qa
+    split: train

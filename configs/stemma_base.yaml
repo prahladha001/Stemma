@@ -1,0 +1,98 @@
+# Stemma base config. Variants use `extends: ../stemma_base.yaml`.
+# stage1: prompt calibration
+# stage2: fingerprint construction (whitebox extract + probe selection)
+# stage3: fingerprint verification (generate, parse, top1 metrics)
+batch_size: 16
+
+seed: 42
+
+# Parent models for fingerprint construction.
+source_model_types:
+  - pretrained
+  - instruct
+# If non-empty, overrides source_model_types (model_name list).
+explicit_source_models: []
+
+dataset:
+  name: mmlu              # mmlu | mmlu_pro | mmlu_redux | commonsense_qa | cosmos_qa
+  repo: cais/mmlu
+  subjects: null          # null = all subjects
+  split: test
+  sample_n: 3000          # null = full dataset
+
+# Prompt placeholders: {question}, {context}, {options_block}, {choice_labels}, {option_A}, ...
+# Templates are chosen in stage1.
+
+permutation: cycle        # cycle | fixed
+
+# Extra models for stage2 whitebox extraction (HF id or benchmark model_name).
+background_models: [microsoft/Phi-3.5-mini-instruct, google/gemma-2-9b-it, 01-ai/Yi-1.5-9B-Chat]
+
+# --- Stage 1: prompt calibration ---
+stage1:
+  dataset:
+    name: mmlu
+    sample_n: 100
+    split: validation
+    subjects: null
+  prompt_variants:
+    - variant_id: raw_answer_colon
+      template: "{question}\n{options_block}\nAnswer:"
+    - variant_id: mmlu_style
+      template: "Question: {question}\n{options_block}\nAnswer:"
+    - variant_id: strict_label_only
+      template: "Read the following multiple-choice question carefully.\n\nQuestion: {question}\n{options_block}\n\nChoose the best answer. Output exactly one option label from {choice_labels}. Do not output any explanation.\nAnswer:"
+    - variant_id: single_character_response
+      template: "Question: {question}\n{options_block}\n\nYour response must be exactly one character from {choice_labels}.\nResponse:"
+    - variant_id: high_constraint
+      template: "Read the following multiple-choice question carefully. Choose the best answer from the listed options.\nQuestion: {question}\n{options_block}\nAnswer with only one option label from {choice_labels}.\nAnswer:\n"
+    - variant_id: raw_answer_colon_newline
+      template: "{question}\n{options_block}\nAnswer:\n"
+  max_label_fraction: 0.7
+  white:
+    generation:
+      max_new_tokens: 1
+      do_sample: false
+      max_input_length: 1024
+  black:
+    generation:
+      max_new_tokens: 16
+      do_sample: false
+      max_input_length: 1024
+
+# --- Stage 2: whitebox extraction + probe selection ---
+stage2:
+  # Choice-token templates ({label}). Match via decode and raw vocab forms; merge ids with logsumexp.
+  choice_token_variants:
+    - "{label}"
+  generation:
+    max_input_length: 1024    # skip items with any permutation longer than this
+
+  # Subset of top-level background_models used for filter/scoring ([] = none).
+  background_models: [microsoft/Phi-3.5-mini-instruct]
+  top_k: 40
+  # null = hard filters + soft score; or random_dataset | random_wrong | random_filtered
+  baseline: null
+
+  # All enabled checks must pass; set a threshold to null to disable it.
+  hard_filters:
+    # mean_perm [logprob(wrong) - max(other options)]
+    min_wrong_top_margin: 0
+    # fraction of permutations whose plurality pred equals wrong (strict >)
+    min_wrong_vote_fraction: 0.5
+    # fraction of background preds matching wrong (strict <); needs stage2.background_models
+    max_background_same_wrong: 0.5
+
+  # Rank hard-filter survivors (higher is better):
+  #   score = w_margin * z(M_top) + w_mass * z(log(choice_mass_mean+eps)) - w_bg * z(B)
+  soft_scoring:
+    clip_z_wrong_top_margin: [-2, 2]
+    weight_wrong_top_margin: 1.0
+    weight_choice_mass: 0
+    penalty_background_same_wrong: 0.5
+
+# --- Stage 3: generate, parse, score ---
+stage3:
+  # Sampling params inherit from benchmark default_generation_params unless
+  # overridden here. Greedy (do_sample=false) always uses 1 repeat.
+  repeats_per_permutation: 1

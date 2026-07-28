@@ -1,0 +1,5 @@
+extends: ../stemma_base.yaml
+
+stage2:
+  # Sample top_k from all non-truncated items.
+  baseline: random_dataset

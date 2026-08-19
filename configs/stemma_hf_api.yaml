@@ -1,0 +1,24 @@
+# Stemma config for HF API benchmark — all API, no local GPU.
+# Uses HF-hosted models as background instead of local ones.
+extends: stemma_base.yaml
+
+batch_size: 4
+
+# Only instruct models as sources — base models can still be suspects.
+source_model_types:
+  - instruct
+
+dataset:
+  sample_n: 1000
+
+# Background models run locally (small enough for 16GB M4).
+# These must be outside the benchmark model set.
+background_models: [TinyLlama/TinyLlama-1.1B-Chat-v1.0, HuggingFaceTB/SmolLM2-1.7B-Instruct]
+
+stage1:
+  dataset:
+    sample_n: 50
+
+stage2:
+  background_models: [TinyLlama/TinyLlama-1.1B-Chat-v1.0, HuggingFaceTB/SmolLM2-1.7B-Instruct]
+  top_k: 20

@@ -1,0 +1,17 @@
+# Lightweight local config — extends stemma_base with reduced sizes.
+extends: stemma_base.yaml
+
+batch_size: 4
+
+dataset:
+  sample_n: 100        # down from 3000
+
+background_models: [TinyLlama/TinyLlama-1.1B-Chat-v1.0]
+
+stage1:
+  dataset:
+    sample_n: 20       # down from 100
+
+stage2:
+  background_models: [TinyLlama/TinyLlama-1.1B-Chat-v1.0]
+  top_k: 10            # down from 40

@@ -18,6 +18,7 @@ dependencies = [
   "protobuf",
   "sentence-transformers~=5.2.0",
   "faiss-cpu",
+  "openai>=1.0",
   # analysis/metrics_eval
   "pandas",
   "scikit-learn",

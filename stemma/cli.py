@@ -101,6 +101,12 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=None,
         help="Override the config seed.",
     )
+    run_parser.add_argument(
+        "--resume",
+        action="store_true",
+        default=False,
+        help="Resume from checkpoints saved in output-dir (skip completed stages).",
+    )
     return parser.parse_args(argv)
 
 
@@ -140,6 +146,7 @@ def _run(args: argparse.Namespace) -> int:
             config,
             output_dir=args.output_dir,
             models=models,
+            resume=args.resume,
         )
         logger.info("Stemma finished. Metrics: %s", metrics_path)
 

@@ -16,6 +16,13 @@ _MODEL_METADATA_KEYS = frozenset({
     "dataset_name",
     "retriever_model_name",
     "num_of_retrieved_docs",
+    # API provider keys (not generation params).
+    "provider",
+    "api_base_url",
+    "api_key_env",
+    "api_model_id",
+    "top_logprobs",
+    "max_workers",
 })
 
 

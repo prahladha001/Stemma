@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+import logging
+import pickle
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Dict, List
 
 import numpy as np
 
 from stemma.datasets.base import MCItem
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -48,3 +53,25 @@ class RunState:
 
     # parent_model_name -> list of probe dicts (Probe.to_dict()).
     pools: Dict[str, List[Dict[str, Any]]] = field(default_factory=dict)
+
+    def save_checkpoint(self, output_dir: str, stage: str) -> Path:
+        """Save state to disk after a stage completes."""
+        path = Path(output_dir) / f"checkpoint_{stage}.pkl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "wb") as f:
+            pickle.dump(self, f, protocol=pickle.HIGHEST_PROTOCOL)
+        logger.info("Checkpoint saved: %s", path)
+        return path
+
+    @staticmethod
+    def load_checkpoint(output_dir: str, stage: str) -> "RunState":
+        """Load state from a previous checkpoint."""
+        path = Path(output_dir) / f"checkpoint_{stage}.pkl"
+        with open(path, "rb") as f:
+            state = pickle.load(f)
+        logger.info("Checkpoint loaded: %s", path)
+        return state
+
+    @staticmethod
+    def has_checkpoint(output_dir: str, stage: str) -> bool:
+        return (Path(output_dir) / f"checkpoint_{stage}.pkl").exists()

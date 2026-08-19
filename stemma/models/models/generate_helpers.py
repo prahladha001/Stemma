@@ -4,12 +4,37 @@ from __future__ import annotations
 
 from typing import Any, Dict, Tuple
 
+import torch
+from transformers import LogitsProcessorList
+
 # Not forwarded to HuggingFace model.generate().
 GENERATE_CONTROL_KEYS = frozenset({
     "max_input_length",
     "decode_skip_special_tokens",
     "truncation_side",
 })
+
+# Clamp bound chosen so that temperature scaling (÷0.7) stays well within
+# float32 range and softmax never sees inf/nan inputs.
+_LOGIT_CLAMP = 1e4
+
+
+class _ClampLogitsProcessor:
+    """Replace nan and clamp extreme logits to prevent sampling failures.
+
+    Base / pretrained models loaded in float16 can emit inf logits whose
+    magnitude overflows again after temperature scaling, causing
+    ``torch.multinomial`` to crash with "probability tensor contains inf".
+    """
+
+    def __call__(
+        self, input_ids: torch.LongTensor, scores: torch.FloatTensor
+    ) -> torch.FloatTensor:
+        scores = torch.where(torch.isnan(scores), torch.zeros_like(scores), scores)
+        return scores.clamp(min=-_LOGIT_CLAMP, max=_LOGIT_CLAMP)
+
+
+_SANITIZE_PROCESSORS = LogitsProcessorList([_ClampLogitsProcessor()])
 
 
 def resolve_generation_params(model, tokenizer, hf_kwargs: Dict[str, Any]) -> Dict[str, Any]:
@@ -27,6 +52,9 @@ def resolve_generation_params(model, tokenizer, hf_kwargs: Dict[str, Any]) -> Di
     if not merged.get("do_sample", False):
         for key in ("temperature", "top_p", "top_k"):
             merged.pop(key, None)
+    # Sanitize logits before temperature / top-k / top-p warpers to prevent
+    # inf/nan from base models crashing torch.multinomial.
+    merged.setdefault("logits_processor", _SANITIZE_PROCESSORS)
     return merged
 
 

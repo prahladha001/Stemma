@@ -1,0 +1,22 @@
+# Improved local config — larger pool, more probes, greedy decoding.
+extends: stemma_base.yaml
+
+batch_size: 4
+
+# Only use instruct models as sources — base models have too noisy logits
+# for reliable probe selection at 1.7B scale.
+source_model_types:
+  - instruct
+
+dataset:
+  sample_n: 1000        # up from 100 — much better probe selection
+
+background_models: [TinyLlama/TinyLlama-1.1B-Chat-v1.0, HuggingFaceTB/SmolLM2-1.7B-Instruct]
+
+stage1:
+  dataset:
+    sample_n: 50         # up from 20
+
+stage2:
+  background_models: [TinyLlama/TinyLlama-1.1B-Chat-v1.0, HuggingFaceTB/SmolLM2-1.7B-Instruct]
+  top_k: 20              # up from 10

@@ -211,8 +211,19 @@ def run_calibration(
     state: RunState,
     *,
     models: Optional[List[str]] = None,
+    strict: bool = True,
+    include_backgrounds: bool = True,
 ) -> None:
-    """Stage 1 entry point: fill ``state.prompt_selections``."""
+    """Stage 1 entry point: fill ``state.prompt_selections``.
+
+    When *strict* is ``False``, skip the end-of-stage validation that all
+    suspects have black prompt selections.  This is used by per-model CLI
+    commands where not all models are expected to be calibrated yet.
+
+    When *include_backgrounds* is ``False``, background models are not
+    automatically included when *models* is given.  This is used by
+    per-model CLI commands to calibrate only the requested model.
+    """
     validate_stage1_variants(config)
 
     items = _load_calibration_items(config)
@@ -228,13 +239,16 @@ def run_calibration(
             model = registry.get(name)
             if model is not None and is_deploying_technique_model(model):
                 allowed.add(deploying_technique_source_name(model))
-        # --models restricts parents/suspects; background white jobs always run.
-        all_jobs = [
-            job
-            for job in all_jobs
-            if job.model_name in allowed
-            or (job.calibration_kind == "white" and job.model_name in backgrounds)
-        ]
+        if include_backgrounds:
+            # --models restricts parents/suspects; background white jobs always run.
+            all_jobs = [
+                job
+                for job in all_jobs
+                if job.model_name in allowed
+                or (job.calibration_kind == "white" and job.model_name in backgrounds)
+            ]
+        else:
+            all_jobs = [job for job in all_jobs if job.model_name in allowed]
 
     total = len(all_jobs)
     for job_index, job in enumerate(all_jobs, 1):
@@ -252,4 +266,5 @@ def run_calibration(
         _calibrate_job(benchmark, config, job, registry[job.model_name], items, state)
 
     _mirror_deployment_selections(benchmark, state)
-    _require_black_selections_for_suspects(benchmark, state, models=models)
+    if strict:
+        _require_black_selections_for_suspects(benchmark, state, models=models)

@@ -189,12 +189,9 @@ def _extract_model(
     template = prompt_variant["template"]
     model = model_registry[model_name]
 
-    with pinned_model(benchmark, model_name):
-        _, tokenizer = model.load_model()
-        label_token_ids = _label_token_ids_for_items(tokenizer, stage2_cfg, items, model_name)
-        truncated_mask = _truncated_mask(
-            model, template, items, max_input_length, permutation_mode=permutation_mode
-        )
+    if getattr(model, "is_api_model", False):
+        label_token_ids = {}
+        truncated_mask = np.zeros(len(items), dtype=bool)
         logprobs_by_item, preds_by_item = _run_forward_pass(
             model,
             items,
@@ -206,6 +203,24 @@ def _extract_model(
             model_name=model_name,
             permutation_mode=permutation_mode,
         )
+    else:
+        with pinned_model(benchmark, model_name):
+            _, tokenizer = model.load_model()
+            label_token_ids = _label_token_ids_for_items(tokenizer, stage2_cfg, items, model_name)
+            truncated_mask = _truncated_mask(
+                model, template, items, max_input_length, permutation_mode=permutation_mode
+            )
+            logprobs_by_item, preds_by_item = _run_forward_pass(
+                model,
+                items,
+                template=template,
+                truncated_mask=truncated_mask,
+                generation=generation,
+                batch_size=batch_size,
+                label_token_ids=label_token_ids,
+                model_name=model_name,
+                permutation_mode=permutation_mode,
+            )
 
     n_items = len(items)
     n_truncated = int(truncated_mask.sum())
@@ -231,14 +246,18 @@ def _extract_answers(
     state: RunState,
     *,
     models: Optional[List[str]] = None,
+    include_backgrounds: bool = True,
 ) -> None:
     items = load_dataset_items(config)
     parents = iter_parent_models(benchmark, config)
     all_names = whitebox_model_names(config, parents)
     if models:
-        target_names = list(
-            dict.fromkeys(filter_names(all_names, models) + background_model_names(config))
-        )
+        if include_backgrounds:
+            target_names = list(
+                dict.fromkeys(filter_names(all_names, models) + background_model_names(config))
+            )
+        else:
+            target_names = list(dict.fromkeys(filter_names(all_names, models)))
     else:
         target_names = all_names
 
@@ -338,9 +357,14 @@ def _select_for_parent(
         n_candidates = len(candidates)
 
     if n_candidates == 0:
-        raise RuntimeError(
-            f"Probe selection parent={parent_name} baseline={baseline or 'main'} has zero candidates"
+        logger.warning(
+            "Construction select parent=%s baseline=%s has zero candidates — skipping this source model. "
+            "This can happen when the model's logit distributions are too noisy for reliable probe selection "
+            "(common with small pretrained/base models).",
+            parent_name,
+            baseline or "main",
         )
+        return
 
     state.pools[parent_name] = selected
     logger.info(

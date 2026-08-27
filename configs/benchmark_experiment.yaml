@@ -1,0 +1,81 @@
+# Mixed API + Local experiment benchmark.
+# 3 GPT models (OpenAI API) + 2 local open-source families.
+#
+# Required environment variables:
+#   OPENAI_API_KEY  — for GPT models
+#   HF_TOKEN        — for local model downloads
+#
+# Llama-3.2-1B requires accepting Meta's license:
+#   https://huggingface.co/meta-llama/Llama-3.2-1B
+
+max_loaded_models: 1
+offload_path: 'cache/model_offload/'
+default_generation_params:
+  max_new_tokens: 16
+  temperature: 0.7
+  top_p: 0.9
+  top_k: 50
+  do_sample: true
+  max_input_length: 2048
+
+models:
+  # --- GPT Models (OpenAI API) ---------------------------------------------
+  # GPT has no public pretrained/base model. pretrained_model: {} skips
+  # registration (model_name not set). Only the instruct entry is loaded.
+
+  - model_family: GPT-4o-mini
+    pretrained_model: {}
+    instruct_model:
+      model_name: GPT-4o-mini
+      provider: api
+      api_base_url: https://api.openai.com/v1
+      api_key_env: OPENAI_API_KEY
+      api_model_id: gpt-4o-mini
+      top_logprobs: 20
+      query_interface: chat
+
+  - model_family: GPT-4o
+    pretrained_model: {}
+    instruct_model:
+      model_name: GPT-4o
+      provider: api
+      api_base_url: https://api.openai.com/v1
+      api_key_env: OPENAI_API_KEY
+      api_model_id: gpt-4o
+      top_logprobs: 20
+      query_interface: chat
+
+  - model_family: GPT-3.5-turbo
+    pretrained_model: {}
+    instruct_model:
+      model_name: GPT-3.5-turbo
+      provider: api
+      api_base_url: https://api.openai.com/v1
+      api_key_env: OPENAI_API_KEY
+      api_model_id: gpt-3.5-turbo
+      top_logprobs: 20
+      query_interface: chat
+
+  # --- Local Models --------------------------------------------------------
+
+  - model_family: Qwen3-1.7B
+    pretrained_model:
+      model_name: Qwen3-1.7B-Base
+      model_path: Qwen/Qwen3-1.7B-Base
+      query_interface: raw
+    instruct_model:
+      model_name: Qwen3-1.7B
+      model_path: Qwen/Qwen3-1.7B
+      query_interface: chat
+
+  - model_family: Llama-3.2-1B
+    pretrained_model:
+      model_name: Llama-3.2-1B
+      model_path: meta-llama/Llama-3.2-1B
+      query_interface: raw
+    instruct_model:
+      model_name: Llama-3.2-1B-Instruct
+      model_path: meta-llama/Llama-3.2-1B-Instruct
+      query_interface: chat
+
+deploying_techniques: {}

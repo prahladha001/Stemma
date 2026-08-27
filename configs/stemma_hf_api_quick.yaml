@@ -1,0 +1,20 @@
+# Quick HF API experiment — small pool for fast validation.
+extends: stemma_base.yaml
+
+batch_size: 4
+
+source_model_types:
+  - instruct
+
+dataset:
+  sample_n: 100
+
+background_models: [TinyLlama/TinyLlama-1.1B-Chat-v1.0, HuggingFaceTB/SmolLM2-1.7B-Instruct]
+
+stage1:
+  dataset:
+    sample_n: 20
+
+stage2:
+  background_models: [TinyLlama/TinyLlama-1.1B-Chat-v1.0, HuggingFaceTB/SmolLM2-1.7B-Instruct]
+  top_k: 10

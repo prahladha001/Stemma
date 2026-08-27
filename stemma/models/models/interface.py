@@ -4,6 +4,8 @@
 class ModelInterface:
     """Metadata holder and inference API for benchmark models."""
 
+    is_api_model: bool = False
+
     def __init__(self, config, model_pool=None, accelerator=None):
         self.model_family = config.get("model_family", None)
         self.pretrained_model = config.get("pretrained_model", None)
@@ -38,6 +40,14 @@ class ModelInterface:
 
         Returns dict with keys ``logits`` [B, T, V] and ``attention_mask`` [B, T].
         kwargs may override ``max_input_length`` from model.params.
+        """
+        raise NotImplementedError
+
+    def generate_choice_logprobs(self, prompts, choice_labels_list, **kwargs):
+        """Return per-prompt choice log-probs directly (API path).
+
+        Default raises NotImplementedError; local models use
+        ``generate_logits()`` + ``extract_choice_logprobs_batch()`` instead.
         """
         raise NotImplementedError
 

@@ -87,15 +87,20 @@ class GenerationPool:
         handlers = self._handlers
         choice_labels_list = self._choice_labels
         self._prompts, self._handlers, self._choice_labels = [], [], []
-        if not self._label_token_ids:
-            raise ValueError("label_token_ids is required for flush_logits")
-        scores = extract_choice_logprobs_batch(
-            self._model,
-            prompts,
-            choice_labels_list,
-            self._generation,
-            label_token_ids=self._label_token_ids,
-        )
+        if getattr(self._model, "is_api_model", False):
+            scores = self._model.generate_choice_logprobs(
+                prompts, choice_labels_list, **self._generation
+            )
+        else:
+            if not self._label_token_ids:
+                raise ValueError("label_token_ids is required for flush_logits")
+            scores = extract_choice_logprobs_batch(
+                self._model,
+                prompts,
+                choice_labels_list,
+                self._generation,
+                label_token_ids=self._label_token_ids,
+            )
         assert len(scores) == len(handlers), (
             f"logits batch size mismatch: {len(scores)} scores vs {len(handlers)} handlers"
         )

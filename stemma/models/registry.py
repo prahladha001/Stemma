@@ -2,10 +2,14 @@ from collections import OrderedDict
 import logging
 
 from stemma.models.config import instruct_base_params, merge_model_params
+from stemma.models.models.anthropic import AnthropicModel
+from stemma.models.models.api import APIModel
 from stemma.models.models.base import BaseModel
 from stemma.models.models.instruct import InstructModel
 from stemma.models.models.rag import RAGModel
 from stemma.models.pool.model_pool import ModelPool
+
+_API_PROVIDERS = frozenset({"api", "huggingface", "anthropic"})
 
 logger = logging.getLogger(__name__)
 
@@ -110,13 +114,9 @@ class Benchmark:
             raise ValueError("Pretrained model name must be specified.")
         pretrained_model_name = pretrained_model.get("model_name", None)
         pretrained_model_path = pretrained_model.get("model_path", None)
-        if pretrained_model_name is not None and pretrained_model_path is not None:
-            self.modelpool.register_model(
-                pretrained_model_name,
-                pretrained_model_path,
-                torch_dtype=pretrained_model.get("torch_dtype"),
-            )
-            self.models[pretrained_model_name] = BaseModel({
+        if pretrained_model_name is not None:
+            model_cfg = {
+                **pretrained_model,
                 "model_family": model_family_name,
                 "pretrained_model": pretrained_model_name,
                 "instruct_model": None,
@@ -125,7 +125,18 @@ class Benchmark:
                 "model_path": pretrained_model_path,
                 "type": "pretrained",
                 "params": merge_model_params(default_generation_params, pretrained_model),
-            }, model_pool=self.modelpool, accelerator=self.accelerator)
+            }
+            if pretrained_model.get("provider") in _API_PROVIDERS:
+                self.models[pretrained_model_name] = self._make_api_model(model_cfg)
+            elif pretrained_model_path is not None:
+                self.modelpool.register_model(
+                    pretrained_model_name,
+                    pretrained_model_path,
+                    torch_dtype=pretrained_model.get("torch_dtype"),
+                )
+                self.models[pretrained_model_name] = BaseModel(
+                    model_cfg, model_pool=self.modelpool, accelerator=self.accelerator
+                )
         return pretrained_model_name, pretrained_model_path
 
     def _load_instruct_model(
@@ -135,13 +146,9 @@ class Benchmark:
             raise ValueError("Instruct model name must be specified.")
         instruct_model_name = instruct_model.get("model_name", None)
         instruct_model_path = instruct_model.get("model_path", None)
-        if instruct_model_name is not None and instruct_model_path is not None:
-            self.modelpool.register_model(
-                instruct_model_name,
-                instruct_model_path,
-                torch_dtype=instruct_model.get("torch_dtype"),
-            )
-            self.models[instruct_model_name] = InstructModel({
+        if instruct_model_name is not None:
+            model_cfg = {
+                **instruct_model,
                 "model_family": model_family_name,
                 "pretrained_model": pretrained_model_name,
                 "instruct_model": instruct_model_name,
@@ -150,7 +157,18 @@ class Benchmark:
                 "model_path": instruct_model_path,
                 "type": "instruct",
                 "params": merge_model_params(default_generation_params, instruct_model),
-            }, model_pool=self.modelpool, accelerator=self.accelerator)
+            }
+            if instruct_model.get("provider") in _API_PROVIDERS:
+                self.models[instruct_model_name] = self._make_api_model(model_cfg)
+            elif instruct_model_path is not None:
+                self.modelpool.register_model(
+                    instruct_model_name,
+                    instruct_model_path,
+                    torch_dtype=instruct_model.get("torch_dtype"),
+                )
+                self.models[instruct_model_name] = InstructModel(
+                    model_cfg, model_pool=self.modelpool, accelerator=self.accelerator
+                )
         return instruct_model_name, instruct_model_path
 
     def _derived_params(self, default_generation_params, instruct_model, **extra):
@@ -263,15 +281,9 @@ class Benchmark:
             predeployed_model_name = predeployed_model.get("model_name", None)
             predeployed_model_path = predeployed_model.get("model_path", None)
             predeployed_model_type = predeployed_model.get("type", None)
-            if predeployed_model_name is not None and predeployed_model_path is not None:
-                instruct_path = (instruct_model or {}).get("model_path")
-                self.modelpool.register_model(
-                    predeployed_model_name,
-                    predeployed_model_path,
-                    torch_dtype=predeployed_model.get("torch_dtype"),
-                    chat_template_source=instruct_path,
-                )
-                self.models[predeployed_model_name] = BaseModel({
+            if predeployed_model_name is not None:
+                model_cfg = {
+                    **predeployed_model,
                     "model_family": model_family_name,
                     "pretrained_model": pretrained_model_name,
                     "instruct_model": instruct_model_name,
@@ -280,7 +292,30 @@ class Benchmark:
                     "model_path": predeployed_model_path,
                     "type": predeployed_model_type,
                     "params": merge_model_params(base_params, predeployed_model),
-                }, model_pool=self.modelpool, accelerator=self.accelerator)
+                }
+                if predeployed_model.get("provider") in _API_PROVIDERS:
+                    self.models[predeployed_model_name] = self._make_api_model(model_cfg)
+                elif predeployed_model_path is not None:
+                    instruct_path = (instruct_model or {}).get("model_path")
+                    self.modelpool.register_model(
+                        predeployed_model_name,
+                        predeployed_model_path,
+                        torch_dtype=predeployed_model.get("torch_dtype"),
+                        chat_template_source=instruct_path,
+                    )
+                    self.models[predeployed_model_name] = BaseModel(
+                        model_cfg, model_pool=self.modelpool, accelerator=self.accelerator
+                    )
+
+    def _make_api_model(self, model_cfg):
+        """Instantiate the correct API model class based on provider."""
+        if model_cfg.get("provider") == "anthropic":
+            return AnthropicModel(
+                model_cfg, model_pool=self.modelpool, accelerator=self.accelerator
+            )
+        return APIModel(
+            model_cfg, model_pool=self.modelpool, accelerator=self.accelerator
+        )
 
     def get_model_pool(self):
         return self.modelpool

@@ -1,0 +1,97 @@
+# HF Pro + OpenAI API benchmark with model families and derivatives.
+# Tests actual provenance/lineage detection.
+#
+# Required environment variables:
+#   HF_TOKEN        — HuggingFace Pro token
+#   OPENAI_API_KEY  — for GPT models
+#
+# Lineage pairs to detect:
+#   Qwen2.5-7B -> Qwen2.5-Coder-7B-Instruct (finetune)
+#   Qwen2.5-7B -> DeepSeek-R1-Distill-Qwen-7B (distillation)
+#   Llama-3.1-8B -> DeepSeek-R1-Distill-Llama-8B (distillation)
+
+max_loaded_models: 1
+default_generation_params:
+  max_new_tokens: 48
+  temperature: 0.0
+  do_sample: false
+  max_input_length: 2048
+
+models:
+  # --- GPT Models (OpenAI API) -----------------------------------------------
+
+  - model_family: GPT-4o-mini
+    pretrained_model: {}
+    instruct_model:
+      model_name: GPT-4o-mini
+      provider: api
+      api_base_url: https://api.openai.com/v1
+      api_key_env: OPENAI_API_KEY
+      api_model_id: gpt-4o-mini
+      top_logprobs: 20
+      query_interface: chat
+
+  - model_family: GPT-4o
+    pretrained_model: {}
+    instruct_model:
+      model_name: GPT-4o
+      provider: api
+      api_base_url: https://api.openai.com/v1
+      api_key_env: OPENAI_API_KEY
+      api_model_id: gpt-4o
+      top_logprobs: 20
+      query_interface: chat
+
+  # --- Qwen2.5-7B Family -----------------------------------------------------
+
+  - model_family: Qwen-2.5-7B
+    pretrained_model: {}
+    instruct_model:
+      model_name: Qwen-2.5-7B-Instruct
+      provider: api
+      api_base_url: https://router.huggingface.co/together/v1
+      api_key_env: HF_TOKEN
+      api_model_id: Qwen/Qwen2.5-7B-Instruct-Turbo
+      top_logprobs: 5
+      query_interface: chat
+    predeployed_models:
+      - model_name: Qwen2.5-Coder-7B-Instruct
+        provider: api
+        api_base_url: https://router.huggingface.co/nscale/v1
+        api_key_env: HF_TOKEN
+        api_model_id: Qwen/Qwen2.5-Coder-7B-Instruct
+        top_logprobs: 5
+        type: finetune
+        query_interface: chat
+      - model_name: DeepSeek-R1-Distill-Qwen-7B
+        provider: api
+        api_base_url: https://router.huggingface.co/nscale/v1
+        api_key_env: HF_TOKEN
+        api_model_id: deepseek-ai/DeepSeek-R1-Distill-Qwen-7B
+        top_logprobs: 5
+        type: distillation
+        query_interface: chat
+
+  # --- Llama-3.1-8B Family ---------------------------------------------------
+
+  - model_family: Llama-3.1-8B
+    pretrained_model: {}
+    instruct_model:
+      model_name: Llama-3.1-8B-Instruct
+      provider: api
+      api_base_url: https://router.huggingface.co/nscale/v1
+      api_key_env: HF_TOKEN
+      api_model_id: meta-llama/Llama-3.1-8B-Instruct
+      top_logprobs: 5
+      query_interface: chat
+    predeployed_models:
+      - model_name: DeepSeek-R1-Distill-Llama-8B
+        provider: api
+        api_base_url: https://router.huggingface.co/nscale/v1
+        api_key_env: HF_TOKEN
+        api_model_id: deepseek-ai/DeepSeek-R1-Distill-Llama-8B
+        top_logprobs: 5
+        type: distillation
+        query_interface: chat
+
+deploying_techniques: {}

@@ -1,4 +1,15 @@
-"""Stemma command-line interface: a single ``stemma run`` entry point."""
+"""Stemma command-line interface.
+
+Subcommands
+-----------
+``stemma run``         Full three-stage pipeline (original behaviour).
+``stemma calibrate``   Calibrate a single model.
+``stemma extract``     Whitebox extraction for a single model.
+``stemma select``      Probe selection for a single parent model.
+``stemma verify``      Verification for one (parent, suspect) pair.
+``stemma metrics``     Assemble cached verification results into CSV files.
+``stemma status``      Show what state is cached.
+"""
 
 from __future__ import annotations
 
@@ -63,32 +74,44 @@ def _setup_environment(args):
     return accelerator, accelerator.device
 
 
-def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(prog="stemma", description="Stemma lineage fingerprinting")
-    subparsers = parser.add_subparsers(dest="command", required=True)
+# --- Argument parsing ---------------------------------------------------------
 
-    run_parser = subparsers.add_parser(
-        "run",
-        help="Run the full three-stage pipeline and write metrics.csv",
-    )
-    run_parser.add_argument(
+
+def _add_common_args(parser: argparse.ArgumentParser) -> None:
+    """Register arguments shared by all subcommands."""
+    parser.add_argument(
         "--config",
         type=str,
         default="configs/stemma_base.yaml",
         help="Stemma pipeline config (YAML).",
     )
-    run_parser.add_argument(
+    parser.add_argument(
         "--benchmark-config",
         type=str,
         default="configs/benchmark_main.yaml",
         help="Benchmark model-registry config (YAML).",
     )
-    run_parser.add_argument(
+    parser.add_argument(
         "--output-dir",
         type=str,
         default="outputs",
-        help="Directory where metrics.csv is written.",
+        help="Directory for state cache and output files.",
     )
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=None,
+        help="Override the config seed.",
+    )
+
+
+def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(prog="stemma", description="Stemma lineage fingerprinting")
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    # stemma run  (original full pipeline)
+    run_parser = subparsers.add_parser("run", help="Run the full three-stage pipeline")
+    _add_common_args(run_parser)
     run_parser.add_argument(
         "--models",
         type=str,
@@ -96,18 +119,55 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Optional comma-separated model names to restrict parents/suspects.",
     )
     run_parser.add_argument(
-        "--seed",
-        type=int,
-        default=None,
-        help="Override the config seed.",
-    )
-    run_parser.add_argument(
         "--resume",
         action="store_true",
         default=False,
-        help="Resume from checkpoints saved in output-dir (skip completed stages).",
+        help="Resume from checkpoints (skip completed stages).",
     )
+
+    # stemma calibrate
+    cal_parser = subparsers.add_parser("calibrate", help="Calibrate a single model")
+    _add_common_args(cal_parser)
+    cal_parser.add_argument("--model", type=str, required=True, help="Model name to calibrate.")
+    cal_parser.add_argument("--force", action="store_true", help="Re-run even if cached.")
+
+    # stemma extract
+    ext_parser = subparsers.add_parser("extract", help="Whitebox extraction for a single model")
+    _add_common_args(ext_parser)
+    ext_parser.add_argument("--model", type=str, required=True, help="Model name to extract.")
+    ext_parser.add_argument("--force", action="store_true", help="Re-run even if cached.")
+
+    # stemma select
+    sel_parser = subparsers.add_parser("select", help="Probe selection for a single parent model")
+    _add_common_args(sel_parser)
+    sel_parser.add_argument("--model", type=str, required=True, help="Parent model name.")
+    sel_parser.add_argument("--force", action="store_true", help="Re-run even if cached.")
+
+    # stemma generate
+    gen_parser = subparsers.add_parser("generate", help="Precompute suspect responses for all parent probes")
+    _add_common_args(gen_parser)
+    gen_parser.add_argument("--model", type=str, required=True, help="Suspect model name.")
+    gen_parser.add_argument("--force", action="store_true", help="Re-run even if cached.")
+
+    # stemma verify
+    ver_parser = subparsers.add_parser("verify", help="Verify one (parent, suspect) pair")
+    _add_common_args(ver_parser)
+    ver_parser.add_argument("--parent", type=str, required=True, help="Parent (source) model.")
+    ver_parser.add_argument("--suspect", type=str, required=True, help="Suspect model.")
+    ver_parser.add_argument("--force", action="store_true", help="Re-run even if cached.")
+
+    # stemma metrics
+    met_parser = subparsers.add_parser("metrics", help="Assemble cached results into CSV files")
+    _add_common_args(met_parser)
+
+    # stemma status
+    stat_parser = subparsers.add_parser("status", help="Show cached state summary")
+    _add_common_args(stat_parser)
+
     return parser.parse_args(argv)
+
+
+# --- Helpers ------------------------------------------------------------------
 
 
 def _model_list(raw: str | None) -> list[str] | None:
@@ -126,17 +186,24 @@ def _require_hf_token() -> None:
         )
 
 
-def _run(args: argparse.Namespace) -> int:
-    _require_hf_token()
+def _load_configs(args: argparse.Namespace):
+    """Load and prepare benchmark + pipeline configs from CLI args."""
     benchmark_config = load_config(args.benchmark_config)
     config = load_config(args.config)
     if args.seed is not None:
         config["seed"] = args.seed
     args.seed = config.get("seed", 42)
+    return benchmark_config, config
 
+
+# --- Command handlers ---------------------------------------------------------
+
+
+def _run(args: argparse.Namespace) -> int:
+    _require_hf_token()
+    benchmark_config, config = _load_configs(args)
     suppress_transformers_generation_flag_warnings()
     accelerator, _device = _setup_environment(args)
-
     benchmark = create_benchmark(benchmark_config, accelerator=accelerator)
 
     models = _model_list(args.models)
@@ -154,12 +221,149 @@ def _run(args: argparse.Namespace) -> int:
     return 0
 
 
+def _calibrate(args: argparse.Namespace) -> int:
+    _require_hf_token()
+    benchmark_config, config = _load_configs(args)
+    suppress_transformers_generation_flag_warnings()
+    accelerator, _device = _setup_environment(args)
+    benchmark = create_benchmark(benchmark_config, accelerator=accelerator)
+
+    if accelerator.is_main_process:
+        pipeline.calibrate_model(
+            benchmark,
+            config,
+            args.model,
+            output_dir=args.output_dir,
+            force=args.force,
+        )
+        logger.info("Calibration done for %s", args.model)
+
+    accelerator.wait_for_everyone()
+    return 0
+
+
+def _extract(args: argparse.Namespace) -> int:
+    _require_hf_token()
+    benchmark_config, config = _load_configs(args)
+    suppress_transformers_generation_flag_warnings()
+    accelerator, _device = _setup_environment(args)
+    benchmark = create_benchmark(benchmark_config, accelerator=accelerator)
+
+    if accelerator.is_main_process:
+        pipeline.extract_model(
+            benchmark,
+            config,
+            args.model,
+            output_dir=args.output_dir,
+            force=args.force,
+        )
+        logger.info("Extraction done for %s", args.model)
+
+    accelerator.wait_for_everyone()
+    return 0
+
+
+def _select(args: argparse.Namespace) -> int:
+    benchmark_config, config = _load_configs(args)
+    suppress_transformers_generation_flag_warnings()
+    accelerator, _device = _setup_environment(args)
+    benchmark = create_benchmark(benchmark_config, accelerator=accelerator)
+
+    if accelerator.is_main_process:
+        pipeline.select_model(
+            benchmark,
+            config,
+            args.model,
+            output_dir=args.output_dir,
+            force=args.force,
+        )
+        logger.info("Probe selection done for %s", args.model)
+
+    accelerator.wait_for_everyone()
+    return 0
+
+
+def _generate(args: argparse.Namespace) -> int:
+    _require_hf_token()
+    benchmark_config, config = _load_configs(args)
+    suppress_transformers_generation_flag_warnings()
+    accelerator, _device = _setup_environment(args)
+    benchmark = create_benchmark(benchmark_config, accelerator=accelerator)
+
+    if accelerator.is_main_process:
+        pipeline.generate_suspect(
+            benchmark,
+            config,
+            args.model,
+            output_dir=args.output_dir,
+            force=args.force,
+        )
+        logger.info("Generation done for suspect %s", args.model)
+
+    accelerator.wait_for_everyone()
+    return 0
+
+
+def _verify(args: argparse.Namespace) -> int:
+    _require_hf_token()
+    benchmark_config, config = _load_configs(args)
+    suppress_transformers_generation_flag_warnings()
+    accelerator, _device = _setup_environment(args)
+    benchmark = create_benchmark(benchmark_config, accelerator=accelerator)
+
+    if accelerator.is_main_process:
+        pipeline.verify_pair(
+            benchmark,
+            config,
+            args.parent,
+            args.suspect,
+            output_dir=args.output_dir,
+            force=args.force,
+        )
+        logger.info("Verification done for %s -> %s", args.parent, args.suspect)
+
+    accelerator.wait_for_everyone()
+    return 0
+
+
+def _metrics(args: argparse.Namespace) -> int:
+    metrics_path = pipeline.assemble_metrics(output_dir=args.output_dir)
+    logger.info("Metrics assembled: %s", metrics_path)
+    return 0
+
+
+def _status(args: argparse.Namespace) -> int:
+    benchmark_config, config = _load_configs(args)
+    suppress_transformers_generation_flag_warnings()
+    accelerator, _device = _setup_environment(args)
+    benchmark = create_benchmark(benchmark_config, accelerator=accelerator)
+
+    if accelerator.is_main_process:
+        pipeline.print_status(benchmark, config, output_dir=args.output_dir)
+    return 0
+
+
+# --- Main ---------------------------------------------------------------------
+
+_COMMAND_HANDLERS = {
+    "run": _run,
+    "calibrate": _calibrate,
+    "extract": _extract,
+    "select": _select,
+    "generate": _generate,
+    "verify": _verify,
+    "metrics": _metrics,
+    "status": _status,
+}
+
+
 def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     args = _parse_args(argv)
-    if args.command == "run":
-        return _run(args)
-    return 1
+    handler = _COMMAND_HANDLERS.get(args.command)
+    if handler is None:
+        return 1
+    return handler(args)
 
 
 if __name__ == "__main__":

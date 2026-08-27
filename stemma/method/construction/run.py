@@ -246,14 +246,18 @@ def _extract_answers(
     state: RunState,
     *,
     models: Optional[List[str]] = None,
+    include_backgrounds: bool = True,
 ) -> None:
     items = load_dataset_items(config)
     parents = iter_parent_models(benchmark, config)
     all_names = whitebox_model_names(config, parents)
     if models:
-        target_names = list(
-            dict.fromkeys(filter_names(all_names, models) + background_model_names(config))
-        )
+        if include_backgrounds:
+            target_names = list(
+                dict.fromkeys(filter_names(all_names, models) + background_model_names(config))
+            )
+        else:
+            target_names = list(dict.fromkeys(filter_names(all_names, models)))
     else:
         target_names = all_names
 

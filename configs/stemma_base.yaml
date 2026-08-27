@@ -25,8 +25,15 @@ dataset:
 
 permutation: cycle        # cycle | fixed
 
-# Extra models for stage2 whitebox extraction (HF id or benchmark model_name).
-background_models: [microsoft/Phi-3.5-mini-instruct, google/gemma-2-9b-it, 01-ai/Yi-1.5-9B-Chat]
+# Extra models for stage2 whitebox extraction.
+# Each entry is either a plain HF id string (loaded locally) or a dict with
+# provider/model_path for API access.
+background_models:
+  - model_path: microsoft/Phi-3.5-mini-instruct
+    provider: api
+    api_base_url: https://wzbjamg85o81b8bc.eu-west-1.aws.endpoints.huggingface.cloud/v1
+    api_key_env: HF_TOKEN          # vLLM dedicated endpoint
+  - SmolLM2-1.7B
 
 # --- Stage 1: prompt calibration ---
 stage1:
@@ -69,7 +76,7 @@ stage2:
     max_input_length: 1024    # skip items with any permutation longer than this
 
   # Subset of top-level background_models used for filter/scoring ([] = none).
-  background_models: [microsoft/Phi-3.5-mini-instruct]
+  background_models: [microsoft/Phi-3.5-mini-instruct, SmolLM2-1.7B]
   top_k: 40
   # null = hard filters + soft score; or random_dataset | random_wrong | random_filtered
   baseline: null

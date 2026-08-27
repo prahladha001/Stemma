@@ -2,13 +2,14 @@ from collections import OrderedDict
 import logging
 
 from stemma.models.config import instruct_base_params, merge_model_params
+from stemma.models.models.anthropic import AnthropicModel
 from stemma.models.models.api import APIModel
 from stemma.models.models.base import BaseModel
 from stemma.models.models.instruct import InstructModel
 from stemma.models.models.rag import RAGModel
 from stemma.models.pool.model_pool import ModelPool
 
-_API_PROVIDERS = frozenset({"api", "huggingface"})
+_API_PROVIDERS = frozenset({"api", "huggingface", "anthropic"})
 
 logger = logging.getLogger(__name__)
 
@@ -126,9 +127,7 @@ class Benchmark:
                 "params": merge_model_params(default_generation_params, pretrained_model),
             }
             if pretrained_model.get("provider") in _API_PROVIDERS:
-                self.models[pretrained_model_name] = APIModel(
-                    model_cfg, model_pool=self.modelpool, accelerator=self.accelerator
-                )
+                self.models[pretrained_model_name] = self._make_api_model(model_cfg)
             elif pretrained_model_path is not None:
                 self.modelpool.register_model(
                     pretrained_model_name,
@@ -160,9 +159,7 @@ class Benchmark:
                 "params": merge_model_params(default_generation_params, instruct_model),
             }
             if instruct_model.get("provider") in _API_PROVIDERS:
-                self.models[instruct_model_name] = APIModel(
-                    model_cfg, model_pool=self.modelpool, accelerator=self.accelerator
-                )
+                self.models[instruct_model_name] = self._make_api_model(model_cfg)
             elif instruct_model_path is not None:
                 self.modelpool.register_model(
                     instruct_model_name,
@@ -297,9 +294,7 @@ class Benchmark:
                     "params": merge_model_params(base_params, predeployed_model),
                 }
                 if predeployed_model.get("provider") in _API_PROVIDERS:
-                    self.models[predeployed_model_name] = APIModel(
-                        model_cfg, model_pool=self.modelpool, accelerator=self.accelerator
-                    )
+                    self.models[predeployed_model_name] = self._make_api_model(model_cfg)
                 elif predeployed_model_path is not None:
                     instruct_path = (instruct_model or {}).get("model_path")
                     self.modelpool.register_model(
@@ -311,6 +306,16 @@ class Benchmark:
                     self.models[predeployed_model_name] = BaseModel(
                         model_cfg, model_pool=self.modelpool, accelerator=self.accelerator
                     )
+
+    def _make_api_model(self, model_cfg):
+        """Instantiate the correct API model class based on provider."""
+        if model_cfg.get("provider") == "anthropic":
+            return AnthropicModel(
+                model_cfg, model_pool=self.modelpool, accelerator=self.accelerator
+            )
+        return APIModel(
+            model_cfg, model_pool=self.modelpool, accelerator=self.accelerator
+        )
 
     def get_model_pool(self):
         return self.modelpool

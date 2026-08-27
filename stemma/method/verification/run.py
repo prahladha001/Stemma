@@ -32,6 +32,8 @@ from stemma.method.shared.permutations import (
 from stemma.method.shared.probes import Probe
 from stemma.method.shared.prompts import render_prompt, resolve_prompt_for_model
 from stemma.method.shared.extract import RegexAnswerExtractor
+from stemma.datasets.base import MCItem
+from stemma.datasets.registry import load_dataset_items
 from stemma.models.config import should_wrap_chat_template
 from stemma.method.verification.score import score_pair_top1
 from stemma.method.state import RunState
@@ -105,6 +107,104 @@ def _generate_pair(
         pool.flush_generate(wrap_chat_template=wrap_chat)
 
     return generations
+
+
+def generate_all_items(
+    benchmark,
+    config: Dict[str, Any],
+    suspect_name: str,
+    suspect,
+    items: List[MCItem],
+    state: RunState,
+) -> Dict[str, Any]:
+    """Generate suspect responses for *all* dataset items (all permutations).
+
+    Returns ``{item_id: {"slots": [{"offset": int, "raw_response": str, "prompt": str}, ...]}}``.
+    """
+    stage3_cfg = config.get("stage3") or {}
+    stage3_gen = stage3_cfg.get("generation")
+    generation = merge_stage3_generation(benchmark.config, suspect, stage3_gen)
+    batch_size = resolve_batch_size(config, "stage3", 8)
+    repeats = effective_repeats(config, generation)
+    template = resolve_prompt_for_model(
+        suspect_name,
+        state.prompt_selections,
+        calibration_kind="black",
+    )["template"]
+    wrap_chat = should_wrap_chat_template(suspect)
+    permutation_mode = resolve_permutation_mode(config)
+
+    # Build item dicts in probe-like format for iter_generation_slots.
+    item_dicts = []
+    for item in items:
+        item_dicts.append({
+            "item_id": item.item_id,
+            "question": item.question,
+            "choices": item.choices,
+            "choice_labels": item.choice_labels,
+            "gold_identity": item.gold_identity,
+            "wrong_identity": 0,  # placeholder, not used for generation
+            "subject": item.subject,
+            "context": item.context,
+            "dataset": item.dataset,
+        })
+
+    results: Dict[str, Any] = {}
+    for d in item_dicts:
+        results[str(d["item_id"])] = {"slots": []}
+
+    total_slots = count_generation_slots(item_dicts, repeats, permutation_mode=permutation_mode)
+    progress = {
+        "label": f"generate-all suspect={suspect_name}",
+        "total": total_slots,
+        "done": 0,
+    }
+    pool = GenerationPool(suspect, batch_size, generation, progress=progress)
+
+    for raw_item, offset, _repeat in iter_generation_slots(
+        item_dicts, repeats, permutation_mode=permutation_mode
+    ):
+        probe = Probe.from_dict(raw_item)
+        perm = make_cycle_permutation(probe.to_mc_item(), offset)
+        prompt = render_prompt(template, perm)
+        item_id = str(raw_item["item_id"])
+        slot = {"offset": int(offset), "raw_response": "", "prompt": prompt}
+
+        def make_handler(slot=slot):
+            def _handler(text: str) -> None:
+                slot["raw_response"] = text
+            return _handler
+
+        results[item_id]["slots"].append(slot)
+        pool.submit(prompt, make_handler())
+        if pool.should_flush():
+            pool.flush_generate(wrap_chat_template=wrap_chat)
+
+    if pool.pending:
+        pool.flush_generate(wrap_chat_template=wrap_chat)
+
+    logger.info(
+        "Generated all items for suspect=%s: %d items, %d total slots",
+        suspect_name, len(results), total_slots,
+    )
+    return results
+
+
+def slice_generations_for_probes(
+    all_generations: Dict[str, Any],
+    probes: List[Dict[str, Any]],
+) -> List[Dict[str, Any]]:
+    """Extract generations for specific probes from the full-dataset cache."""
+    result = []
+    for p in probes:
+        item_id = str(p["item_id"])
+        cached = all_generations.get(item_id)
+        if cached is None:
+            logger.warning("No cached generation for item_id=%s", item_id)
+            result.append({"item_id": item_id, "slots": []})
+        else:
+            result.append({"item_id": item_id, "slots": cached["slots"]})
+    return result
 
 
 # --- Fingerprint parsing -----------------------------------------------------
@@ -385,6 +485,139 @@ def run_verification(
             total_pairs,
             "; ".join(f"{p}->{s}" for p, s, _ in failed_pairs),
         )
+
+    os.makedirs(output_dir, exist_ok=True)
+    metrics_path = Path(output_dir) / METRICS_FILENAME
+    _write_metrics_matrix(metrics_path, sorted(sources), sorted(suspects), top1_scores)
+    logger.info("Wrote %s", metrics_path)
+
+    probes_path = Path(output_dir) / PROBES_FILENAME
+    _write_probes(probes_path, parent_pools)
+    logger.info("Wrote %s", probes_path)
+
+    probe_results_path = Path(output_dir) / PROBE_RESULTS_FILENAME
+    _write_probe_results(probe_results_path, all_probe_records)
+    logger.info("Wrote %s", probe_results_path)
+
+    query_log_path = Path(output_dir) / QUERY_LOG_FILENAME
+    _write_query_log(query_log_path, all_probe_records)
+    logger.info("Wrote %s", query_log_path)
+
+    return metrics_path
+
+
+def verify_single_pair(
+    benchmark,
+    config: Dict[str, Any],
+    state: RunState,
+    parent_name: str,
+    suspect_name: str,
+) -> Dict[str, Any]:
+    """Run verification for one (parent, suspect) pair.
+
+    Returns a dict with ``parent_name``, ``suspect_name``, ``top1_score``,
+    ``probes``, and ``records`` suitable for pickling via
+    :meth:`RunState.save_verification`.
+    """
+    probes = state.pools.get(parent_name)
+    if not probes:
+        raise RuntimeError(
+            f"No probe pool for parent={parent_name!r}. "
+            f"Run 'stemma select --model {parent_name}' first."
+        )
+    sel = state.prompt_selections.get(suspect_name) or {}
+    if "black" not in sel:
+        raise RuntimeError(
+            f"No black calibration for suspect={suspect_name!r}. "
+            f"Run 'stemma calibrate --model {suspect_name}' first."
+        )
+
+    from stemma.method.bridge import build_whitebox_model_registry
+    all_models = build_whitebox_model_registry(benchmark, config)
+    if suspect_name not in all_models:
+        all_models = benchmark.get_all_models()
+    suspect = all_models[suspect_name]
+
+    with pinned_model(benchmark, suspect_name):
+        suspect.load_model()
+        generations = _generate_pair(
+            benchmark, config, parent_name, suspect_name, suspect, probes, state
+        )
+        records = _build_fingerprint_records(
+            probes,
+            generations,
+            parent_name=parent_name,
+            suspect_name=suspect_name,
+        )
+        top1 = score_pair_top1(probes, records)
+
+    logger.info(
+        "Verification score parent=%s suspect=%s top1=%.6f",
+        parent_name,
+        suspect_name,
+        top1,
+    )
+    return {
+        "parent_name": parent_name,
+        "suspect_name": suspect_name,
+        "top1_score": top1,
+        "probes": probes,
+        "records": records,
+    }
+
+
+def score_from_cached_generations(
+    probes: List[Dict[str, Any]],
+    generations: List[Dict[str, Any]],
+    parent_name: str,
+    suspect_name: str,
+) -> Dict[str, Any]:
+    """Score a pair using pre-cached generations (no model needed).
+
+    Returns a dict suitable for :meth:`RunState.save_verification`.
+    """
+    records = _build_fingerprint_records(
+        probes,
+        generations,
+        parent_name=parent_name,
+        suspect_name=suspect_name,
+    )
+    top1 = score_pair_top1(probes, records)
+    logger.info(
+        "Verification score (cached) parent=%s suspect=%s top1=%.6f",
+        parent_name,
+        suspect_name,
+        top1,
+    )
+    return {
+        "parent_name": parent_name,
+        "suspect_name": suspect_name,
+        "top1_score": top1,
+        "probes": probes,
+        "records": records,
+    }
+
+
+def assemble_outputs(
+    output_dir: str,
+    verifications: List[Tuple[str, str, Dict[str, Any]]],
+    parent_pools: List[Tuple[str, List[Dict[str, Any]]]],
+) -> Path:
+    """Build ``metrics.csv`` and companion files from cached verification results.
+
+    *verifications* is a list of ``(parent, suspect, data)`` tuples as
+    returned by :meth:`RunState.load_all_verifications`.
+    """
+    top1_scores: Dict[Tuple[str, str], float] = {}
+    all_probe_records: List[Dict[str, Any]] = []
+    sources: set[str] = set()
+    suspects: set[str] = set()
+
+    for parent, suspect, data in verifications:
+        top1_scores[(parent, suspect)] = data["top1_score"]
+        all_probe_records.extend(data.get("records", []))
+        sources.add(parent)
+        suspects.add(suspect)
 
     os.makedirs(output_dir, exist_ok=True)
     metrics_path = Path(output_dir) / METRICS_FILENAME

@@ -9,11 +9,16 @@ from typing import Any, Dict, Iterable, List, Optional
 
 from stemma.models.config import resolve_query_interface
 from stemma.models.models import BaseModel
+from stemma.models.models.anthropic import AnthropicModel
+from stemma.models.models.api import APIModel
+from stemma.models.models.tgi import TGIModel
 from stemma.method.shared.prompts import (
     CalibrationKind,
     QueryInterface,
     calibration_interface,
 )
+
+_API_PROVIDERS = frozenset({"api", "huggingface", "tgi", "anthropic"})
 
 DEPLOYING_TECHNIQUE_TYPES = frozenset({
     "system_prompt",
@@ -106,16 +111,36 @@ def iter_suspect_models(benchmark) -> List[Any]:
     return list(benchmark.get_all_models().values())
 
 
+def _bg_entry_name(entry: Any) -> str:
+    """Extract the model name from a background_models entry (string or dict)."""
+    if isinstance(entry, dict):
+        return str(entry.get("model_path") or entry.get("model_name") or "")
+    return str(entry)
+
+
+def _bg_entry_config(entry: Any) -> Optional[Dict[str, Any]]:
+    """Return the dict config if *entry* is an API-style dict, else ``None``."""
+    if isinstance(entry, dict) and entry.get("provider") in _API_PROVIDERS:
+        return dict(entry)
+    return None
+
+
 def background_model_names(config: Dict[str, Any]) -> List[str]:
     raw = config.get("background_models") or []
-    return [str(name) for name in raw]
+    return [_bg_entry_name(e) for e in raw]
+
+
+def background_model_configs(config: Dict[str, Any]) -> Dict[str, Optional[Dict[str, Any]]]:
+    """Return ``{model_name: entry_config_or_None}`` for all background models."""
+    raw = config.get("background_models") or []
+    return {_bg_entry_name(e): _bg_entry_config(e) for e in raw}
 
 
 def stage2_background_model_names(config: Dict[str, Any]) -> List[str]:
     """Background models used for stage2 filter/scoring (subset of top-level)."""
     stage2 = config.get("stage2") or {}
     raw = stage2.get("background_models") or []
-    return [str(name) for name in raw]
+    return [_bg_entry_name(e) for e in raw]
 
 
 def validate_stage2_background_subset(config: Dict[str, Any]) -> None:
@@ -147,23 +172,56 @@ def resolve_background_models(
     pool = benchmark.get_model_pool()
     params = dict(default_generation_params or benchmark.config.get("default_generation_params") or {})
     names = model_names if model_names is not None else background_model_names(config)
+    bg_configs = background_model_configs(config)
     for ref_name in names:
         if ref_name in benchmark.get_all_models():
             result[ref_name] = benchmark.get_all_models()[ref_name]
             continue
-        if ref_name not in pool.model_paths:
-            pool.register_model(ref_name, ref_name)
-        result[ref_name] = BaseModel(
-            {
+        bg_cfg = bg_configs.get(ref_name)
+        if bg_cfg is not None:
+            # API-backed background model.
+            model_cfg = {
                 "model_name": ref_name,
                 "model_path": ref_name,
                 "base_model": ref_name,
                 "type": "reference",
                 "params": params,
-            },
-            model_pool=pool,
-            accelerator=benchmark.accelerator,
-        )
+                **bg_cfg,
+            }
+            provider = bg_cfg.get("provider", "api")
+            if provider == "tgi":
+                result[ref_name] = TGIModel(
+                    model_cfg,
+                    model_pool=pool,
+                    accelerator=benchmark.accelerator,
+                )
+            elif provider == "anthropic":
+                result[ref_name] = AnthropicModel(
+                    model_cfg,
+                    model_pool=pool,
+                    accelerator=benchmark.accelerator,
+                )
+            else:
+                result[ref_name] = APIModel(
+                    model_cfg,
+                    model_pool=pool,
+                    accelerator=benchmark.accelerator,
+                )
+        else:
+            # Local HF model.
+            if ref_name not in pool.model_paths:
+                pool.register_model(ref_name, ref_name)
+            result[ref_name] = BaseModel(
+                {
+                    "model_name": ref_name,
+                    "model_path": ref_name,
+                    "base_model": ref_name,
+                    "type": "reference",
+                    "params": params,
+                },
+                model_pool=pool,
+                accelerator=benchmark.accelerator,
+            )
     return result
 
 

@@ -23,6 +23,9 @@ _MODEL_METADATA_KEYS = frozenset({
     "api_model_id",
     "top_logprobs",
     "max_workers",
+    # Anthropic-specific keys.
+    "logprob_mode",
+    "monte_carlo_samples",
 })
 
 

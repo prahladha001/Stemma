@@ -83,15 +83,24 @@ models:
       model_name: Qwen3-1.7B-Base
       model_path: Qwen/Qwen3-1.7B-Base
       query_interface: raw
+      provider: api
+      api_base_url: https://gttsn975u31npgla.eu-west-1.aws.endpoints.huggingface.cloud/v1
+      api_key_env: HF_TOKEN
     instruct_model:
       model_name: Qwen3-1.7B
       model_path: Qwen/Qwen3-1.7B
-      query_interface: chat
+      query_interface: raw
+      provider: api
+      api_base_url: https://iormxayxzx0n7kik.us-east-1.aws.endpoints.huggingface.cloud/v1
+      api_key_env: HF_TOKEN
     predeployed_models:
       - model_name: Qwen3-1.7B-Abliterated
         model_path: mlabonne/Qwen3-1.7B-abliterated
         type: finetune
-        query_interface: chat
+        query_interface: raw
+        provider: api
+        api_base_url: https://c3b1ks7kugvbw39p.eu-west-1.aws.endpoints.huggingface.cloud/v1
+        api_key_env: HF_TOKEN
       - model_name: Qwen3-1.7B-GSM8K-SFT
         model_path: HuggingFaceTB/qwen3-1.7b-gsm8k-sft
         type: finetune
@@ -104,14 +113,23 @@ models:
         model_path: kurakurai/Luth-1.7B-Instruct
         type: merge
         query_interface: chat
+        provider: api
+        api_base_url: https://c0ruytd1w5603oha.eu-west-1.aws.endpoints.huggingface.cloud/v1
+        api_key_env: HF_TOKEN
       - model_name: Qwen3-1.7B-GPTQ-Int8
         model_path: Qwen/Qwen3-1.7B-GPTQ-Int8
         type: quantization
-        query_interface: chat
+        query_interface: raw
+        provider: api
+        api_base_url: https://zhu9sni9i8h12zwo.eu-west-1.aws.endpoints.huggingface.cloud/v1
+        api_key_env: HF_TOKEN
       - model_name: Qwen3-1.7B-Regulus-R1-Llama-Distill
         model_path: prithivMLmods/Regulus-Qwen3-R1-Llama-Distill-1.7B
         type: distillation
-        query_interface: chat
+        query_interface: raw
+        provider: api
+        api_base_url: https://k66ln5oomss37rjf.eu-west-1.aws.endpoints.huggingface.cloud/v1
+        api_key_env: HF_TOKEN
   - model_family: Llama-3.1-8B
     pretrained_model:
       model_name: Llama-3.1-8B
@@ -248,4 +266,110 @@ models:
         model_path: kaitchup/OLMo-2-1124-7B-Instruct-AutoRound-GPTQ-4bit
         type: quantization
         query_interface: chat
+  - model_family: SmolLM2-1.7B
+    pretrained_model:
+      model_name: SmolLM2-1.7B
+      model_path: HuggingFaceTB/SmolLM2-1.7B
+      query_interface: raw
+      provider: api
+      api_base_url: https://ke6hknipjsn5zw8g.eu-west-1.aws.endpoints.huggingface.cloud/v1
+      api_key_env: HF_TOKEN
+    instruct_model:
+      model_name: SmolLM2-1.7B-Instruct
+      model_path: HuggingFaceTB/SmolLM2-1.7B-Instruct
+      query_interface: chat
+      provider: api
+      api_base_url: https://p4wlmgmvna21ahli.us-east-1.aws.endpoints.huggingface.cloud/v1
+      api_key_env: HF_TOKEN
+    predeployed_models: []
+  - model_family: Qwen2.5-1.5B
+    pretrained_model:
+      model_name: Qwen2.5-1.5B-Instruct
+      model_path: Qwen/Qwen2.5-1.5B-Instruct
+      query_interface: chat
+      provider: api
+      api_base_url: https://tfk5bu1hbg1507s5.eu-west-1.aws.endpoints.huggingface.cloud/v1
+      api_key_env: HF_TOKEN
+    instruct_model:
+      model_name: Qwen2.5-1.5B-Instruct-v2
+      model_path: Qwen/Qwen2.5-1.5B-Instruct
+      query_interface: chat
+      provider: api
+      api_base_url: https://tfk5bu1hbg1507s5.eu-west-1.aws.endpoints.huggingface.cloud/v1
+      api_key_env: HF_TOKEN
+    predeployed_models: []
+  - model_family: DeepSeek-R1-Distill
+    pretrained_model:
+      model_name: DeepSeek-R1-Distill-Qwen-1.5B
+      model_path: deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B
+      query_interface: raw
+      provider: api
+      api_base_url: https://bfzdufekpmphm1rm.eu-west-1.aws.endpoints.huggingface.cloud/v1
+      api_key_env: HF_TOKEN
+    instruct_model:
+      model_name: DeepSeek-R1-Distill-Qwen-1.5B-Instruct
+      model_path: deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B
+      query_interface: raw
+      provider: api
+      api_base_url: https://bfzdufekpmphm1rm.eu-west-1.aws.endpoints.huggingface.cloud/v1
+      api_key_env: HF_TOKEN
+    predeployed_models: []
+  - model_family: Phi-4
+    pretrained_model:
+      model_name: Phi-4-mini
+      model_path: microsoft/Phi-4-mini-instruct
+      query_interface: chat
+      provider: api
+      api_base_url: https://cj9arzctveeiejxu.eu-west-1.aws.endpoints.huggingface.cloud/v1
+      api_key_env: HF_TOKEN
+    instruct_model:
+      model_name: Phi-4-mini-instruct
+      model_path: microsoft/Phi-4-mini-instruct
+      query_interface: chat
+      provider: api
+      api_base_url: https://cj9arzctveeiejxu.eu-west-1.aws.endpoints.huggingface.cloud/v1
+      api_key_env: HF_TOKEN
+    predeployed_models: []
+  - model_family: GPT
+    pretrained_model:
+      model_name: gpt-4o-mini
+      model_path: gpt-4o-mini
+      query_interface: chat
+      provider: api
+      api_base_url: https://api.openai.com/v1
+      api_model_id: gpt-4o-mini
+      api_key_env: OPENAI_API_KEY
+      top_logprobs: 5                # OpenAI caps at 5
+    instruct_model:
+      model_name: gpt-4o
+      model_path: gpt-4o
+      query_interface: chat
+      provider: api
+      api_base_url: https://api.openai.com/v1
+      api_model_id: gpt-4o
+      api_key_env: OPENAI_API_KEY
+      top_logprobs: 5                # OpenAI caps at 5
+    predeployed_models: []
+  - model_family: Claude
+    # Anthropic doesn't expose logprobs. Two probe-construction modes:
+    #   logprob_mode: text         — greedy one-hot (stability + specificity only;
+    #                                set min_wrong_top_margin: null in stemma config)
+    #   logprob_mode: monte_carlo  — N samples → log-freq (all 3 filters work)
+    pretrained_model:
+      model_name: claude-haiku-4-5
+      api_model_id: claude-haiku-4-5-20251001
+      provider: anthropic
+      api_key_env: ANTHROPIC_API_KEY
+      logprob_mode: text          # switch to monte_carlo for robustness filter
+      monte_carlo_samples: 16     # only used when logprob_mode: monte_carlo
+      max_workers: 4
+    instruct_model:
+      model_name: claude-sonnet-4-6
+      api_model_id: claude-sonnet-4-6
+      provider: anthropic
+      api_key_env: ANTHROPIC_API_KEY
+      logprob_mode: text
+      monte_carlo_samples: 16
+      max_workers: 4
+    predeployed_models: []
 deploying_techniques: {}

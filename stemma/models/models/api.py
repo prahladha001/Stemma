@@ -81,6 +81,8 @@ class APIModel(ModelInterface):
         self._top_logprobs: int = int(config.get("top_logprobs", 20))
         self._max_workers: int = int(config.get("max_workers", 4))
         self._client = None
+        # Base/pretrained models use /v1/completions; instruct models use /v1/chat/completions.
+        self._use_completions: bool = config.get("query_interface") == "raw"
 
     @property
     def client(self):
@@ -134,47 +136,59 @@ class APIModel(ModelInterface):
         **kwargs,
     ):
         params = self.params or {}
-        sys_prompt = system_prompt or self._system_prompt()
         max_tokens = int(params.get("max_new_tokens", 512))
         do_sample = params.get("do_sample", True)
         temperature = float(params.get("temperature", 0.7)) if do_sample else 0.0
         top_p = float(params.get("top_p", 0.9)) if do_sample else 1.0
 
-        def _call(prompt: str) -> str:
-            messages = self._build_messages(prompt, system_prompt=sys_prompt)
-            effective_max = max_tokens
-            # Reasoning models (e.g. DeepSeek-R1) consume tokens on chain-of-thought
-            # before producing content.  If content comes back None the budget was
-            # too small — retry once with a larger allowance.
-            for attempt in range(2):
-                response = self.client.chat.completions.create(
+        if self._use_completions:
+            def _call(prompt: str) -> str:
+                response = self.client.completions.create(
                     model=self._api_model_id,
-                    messages=messages,
-                    max_tokens=effective_max,
+                    prompt=prompt,
+                    max_tokens=max_tokens,
                     temperature=temperature,
                     top_p=top_p,
                 )
-                content = response.choices[0].message.content
-                if content is not None:
-                    return content.strip()
-                if attempt == 0:
-                    effective_max = max(max_tokens * 16, 4096)
-                    logger.debug(
-                        "content=None (reasoning model?), retrying with max_tokens=%d",
-                        effective_max,
+                return response.choices[0].text.strip()
+        else:
+            sys_prompt = system_prompt or self._system_prompt()
+
+            def _call(prompt: str) -> str:
+                messages = self._build_messages(prompt, system_prompt=sys_prompt)
+                effective_max = max_tokens
+                # Reasoning models (e.g. DeepSeek-R1) consume tokens on chain-of-thought
+                # before producing content.  If content comes back None the budget was
+                # too small — retry once with a larger allowance.
+                for attempt in range(2):
+                    response = self.client.chat.completions.create(
+                        model=self._api_model_id,
+                        messages=messages,
+                        max_tokens=effective_max,
+                        temperature=temperature,
+                        top_p=top_p,
                     )
-            # Final fallback: try reasoning_content, else empty string.
-            msg = response.choices[0].message
-            reasoning = getattr(msg, "reasoning_content", None) or (
-                msg.model_dump().get("reasoning_content")
-            )
-            if reasoning:
-                logger.warning(
-                    "Using reasoning_content as fallback for model %s",
-                    self._api_model_id,
+                    content = response.choices[0].message.content
+                    if content is not None:
+                        return content.strip()
+                    if attempt == 0:
+                        effective_max = max(max_tokens * 16, 4096)
+                        logger.debug(
+                            "content=None (reasoning model?), retrying with max_tokens=%d",
+                            effective_max,
+                        )
+                # Final fallback: try reasoning_content, else empty string.
+                msg = response.choices[0].message
+                reasoning = getattr(msg, "reasoning_content", None) or (
+                    msg.model_dump().get("reasoning_content")
                 )
-                return reasoning.strip()
-            return ""
+                if reasoning:
+                    logger.warning(
+                        "Using reasoning_content as fallback for model %s",
+                        self._api_model_id,
+                    )
+                    return reasoning.strip()
+                return ""
 
         return self._parallel_map(_call, prompts)
 
@@ -186,40 +200,70 @@ class APIModel(ModelInterface):
         choice_labels_list: List[List[str]],
         **kwargs,
     ) -> List[List[float]]:
-        sys_prompt = self._system_prompt()
-
-        def _call(prompt: str, choice_labels: List[str]) -> List[float]:
-            messages = self._build_messages(prompt, system_prompt=sys_prompt)
-            response = self.client.chat.completions.create(
-                model=self._api_model_id,
-                messages=messages,
-                max_tokens=1,
-                temperature=0.0,
-                logprobs=True,
-                top_logprobs=self._top_logprobs,
-            )
-            top_lps = _extract_top_logprobs(response.choices[0].logprobs)
-            if not top_lps:
-                logger.warning(
-                    "API returned no logprobs for prompt: %.100s", prompt
+        if self._use_completions:
+            def _call(prompt: str, choice_labels: List[str]) -> List[float]:
+                response = self.client.completions.create(
+                    model=self._api_model_id,
+                    prompt=prompt,
+                    max_tokens=1,
+                    temperature=0.0,
+                    logprobs=self._top_logprobs,
                 )
-                return [NO_CHOICE_LOGPROB] * len(choice_labels)
+                # /v1/completions returns logprobs.top_logprobs as a list of dicts
+                lp_obj = response.choices[0].logprobs
+                if lp_obj is None or not lp_obj.top_logprobs:
+                    logger.warning(
+                        "API returned no logprobs for prompt: %.100s", prompt
+                    )
+                    return [NO_CHOICE_LOGPROB] * len(choice_labels)
+                top_lps = lp_obj.top_logprobs[0]  # dict {token: logprob}
+                result = match_choice_logprobs(top_lps, choice_labels)
+                missing = [
+                    label
+                    for label, lp in zip(choice_labels, result)
+                    if lp <= NO_CHOICE_LOGPROB
+                ]
+                if missing:
+                    logger.warning(
+                        "Choice labels %s not in top-%d logprobs for prompt: %.100s",
+                        missing, self._top_logprobs, prompt,
+                    )
+                return result
+        else:
+            sys_prompt = self._system_prompt()
 
-            result = match_choice_logprobs(top_lps, choice_labels)
-
-            missing = [
-                label
-                for label, lp in zip(choice_labels, result)
-                if lp <= NO_CHOICE_LOGPROB
-            ]
-            if missing:
-                logger.warning(
-                    "Choice labels %s not in top-%d logprobs for prompt: %.100s",
-                    missing,
-                    self._top_logprobs,
-                    prompt,
+            def _call(prompt: str, choice_labels: List[str]) -> List[float]:
+                messages = self._build_messages(prompt, system_prompt=sys_prompt)
+                response = self.client.chat.completions.create(
+                    model=self._api_model_id,
+                    messages=messages,
+                    max_tokens=1,
+                    temperature=0.0,
+                    logprobs=True,
+                    top_logprobs=self._top_logprobs,
                 )
-            return result
+                top_lps = _extract_top_logprobs(response.choices[0].logprobs)
+                if not top_lps:
+                    logger.warning(
+                        "API returned no logprobs for prompt: %.100s", prompt
+                    )
+                    return [NO_CHOICE_LOGPROB] * len(choice_labels)
+
+                result = match_choice_logprobs(top_lps, choice_labels)
+
+                missing = [
+                    label
+                    for label, lp in zip(choice_labels, result)
+                    if lp <= NO_CHOICE_LOGPROB
+                ]
+                if missing:
+                    logger.warning(
+                        "Choice labels %s not in top-%d logprobs for prompt: %.100s",
+                        missing,
+                        self._top_logprobs,
+                        prompt,
+                    )
+                return result
 
         return self._parallel_map_pairs(_call, prompts, choice_labels_list)
 
